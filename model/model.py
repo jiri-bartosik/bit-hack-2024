@@ -1,30 +1,45 @@
-#!env/bin/python3
+"""Neural network that predicts the number of visitors entering a pool in one hour."""
+import keras
+import numpy as np
+from keras import layers
 
-import tensorflow as tf
-from tensorflow.keras import layers, models
+N_POOLS = 5
 
-from data import *
 
-input_layer = layers.Input(shape=(window_size, train_X.shape[2]))
+def build_model(train_temperatures: np.ndarray) -> keras.Model:
+    """Small feed-forward network over embedded calendar features and temperature.
 
-# Build the CNN model
-model = models.Sequential([
-    input_layer,
-    layers.Conv1D(64, kernel_size=3, padding='SAME', activation='relu'),
-    layers.BatchNormalization(),
-    layers.MaxPooling1D(pool_size=2),
-    layers.Conv1D(248, kernel_size=3, padding='SAME', activation='relu'),
-    layers.BatchNormalization(),
-    layers.MaxPooling1D(pool_size=2),
-    layers.Flatten(),
-    layers.Dense(128, activation='relu', kernel_regularizer=tf.keras.regularizers.l2(0.001)),
-    layers.Dense(128, activation='relu', kernel_regularizer=tf.keras.regularizers.l2(0.001)),
-    layers.Dense(1)  # Output layer for regression
-])
+    Inputs are named (see data.FEATURES), so the backend cannot pass them in the
+    wrong order. Temperature normalisation is part of the saved model.
+    """
+    pool = keras.Input(shape=(1,), dtype="int32", name="pool")
+    hour = keras.Input(shape=(1,), dtype="int32", name="hour")
+    weekday = keras.Input(shape=(1,), dtype="int32", name="weekday")
+    month = keras.Input(shape=(1,), dtype="int32", name="month")
+    temperature = keras.Input(shape=(1,), dtype="float32", name="temperature")
 
-# Compile the model
-model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=0.001), loss='mse', metrics=['mae'])
-#model.compile(optimizer='adam', loss='mse', metrics=['mae'])
+    normalize = layers.Normalization(name="temperature_norm")
+    normalize.adapt(train_temperatures.reshape(-1, 1))
 
-# Summary of the model
-model.summary()
+    x = layers.Concatenate()([
+        layers.Flatten()(layers.Embedding(N_POOLS, 4)(pool)),
+        layers.Flatten()(layers.Embedding(24, 6)(hour)),
+        layers.Flatten()(layers.Embedding(7, 3)(weekday)),
+        layers.Flatten()(layers.Embedding(13, 3)(month)),  # months are 1-12
+        normalize(temperature),
+    ])
+    x = layers.Dense(128, activation="relu")(x)
+    x = layers.Dense(64, activation="relu")(x)
+    # Visitor counts are non-negative and skewed, so predict the rate of a
+    # Poisson distribution.
+    output = layers.Dense(1, activation="softplus", name="visitors")(x)
+
+    model = keras.Model(
+        inputs=[pool, hour, weekday, month, temperature], outputs=output, name="pool_attendance"
+    )
+    model.compile(
+        optimizer=keras.optimizers.Adam(learning_rate=3e-3),
+        loss="poisson",
+        metrics=["mae"],
+    )
+    return model

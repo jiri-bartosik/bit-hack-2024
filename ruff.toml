@@ -1,0 +1,10 @@
+# Python lint settings for preprocess/, model/ and backend/: run `ruff check .`
+line-length = 100
+extend-exclude = ["sapka"]
+
+[lint]
+select = ["E", "F", "W", "I"]
+
+[lint.isort]
+# Scripts import their neighbours directly (python model/train.py).
+known-first-party = ["data", "model", "main"]

@@ -7,6 +7,7 @@ export interface Pool {
     imageUrl: string
 }
 
+// IDs must match backend/main.py and preprocess/preprocess.py.
 export const pools: Pool[] = [
     {
         id: 0,
@@ -15,7 +16,6 @@ export const pools: Pool[] = [
         address: "Aquapark Kohoutovice, Libušina třída, Kohoutovice, Brno, okres Brno-město, Jihomoravský kraj, Jihovýchod, 623 00, Česko",
         covered: true,
         imageUrl: "https://aquapark.starez.cz/_files/gallery/galerie4/galerie-0393.jpg"
-
     },
     {
         id: 1,
@@ -52,5 +52,5 @@ export const pools: Pool[] = [
 ];
 
 export function getPoolById(id: number): Pool | undefined {
-    return pools.find(pool => pool.id == id);
+    return pools.find(pool => pool.id === id);
 }

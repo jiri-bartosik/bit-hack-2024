@@ -1,8 +1,6 @@
-import {createApp} from 'vue'
-import App from './App.vue';
-import 'bootstrap/dist/css/bootstrap.css'
-import './style.scss'
+import { createApp } from "vue";
+import "bootstrap/dist/css/bootstrap.css";
+import "./style.scss";
+import App from "./App.vue";
 
-
-createApp(App)
-    .mount('#app')
+createApp(App).mount("#app");

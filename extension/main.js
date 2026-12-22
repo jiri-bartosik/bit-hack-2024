@@ -1,54 +1,114 @@
-const indices = [0, 1, 3, 4, 5];
-const allCards = document.querySelectorAll('div.company-big');
-const cards = Array.from(allCards).filter((card, index) => indices.includes(index));
+// Adds a "NÁVŠTĚVNOST" button to the pool cards on starez.cz/nase-sportoviste
+// that opens the attendance prediction of that pool in a modal.
 
-// add a modal iframe that will be shown when the button is clicked
-const modal = document.createElement('div');
+// URL of the frontend (sapka/), e.g. the Vite dev server.
+// Change it to the https URL of the deployed app, starez.cz is served over
+// https and an http URL would be blocked there as mixed content.
+const APP_URL = "http://localhost:5173";
 
-cards.forEach(card => {
-    const newButton = document.createElement('a');
-    const wrapper = document.createElement('div');
-    const originalButton = card.querySelector('a.btn');
-    wrapper.style.display = 'flex';
-    wrapper.style.justifyContent = 'space-between';
-    wrapper.style.alignItems = 'center';
-    wrapper.style.width = '100%';
-    wrapper.style.marginTop = "auto";
-    newButton.classList.add('btn');
-    newButton.classList.add('btn-outline-secondary');
-    newButton.innerHTML = 'NÁVŠTĚVNOST';
-    newButton.addEventListener('click', () => {
-        modal.style.display = 'block';
+// Text in the heading of a card on starez.cz -> pool ID in the app
+// (sapka/src/helpers/pools.ts). Must not match other cards such as
+// "Beachvolejbal Riviéra" or "Bruslení za Lužánkami".
+const POOL_IDS = {
+    "Kohoutovice": 0,
+    "Bazény Lužánky": 1,
+    "Ponávka": 2,
+    "Koupaliště Riviéra": 3,
+    "Koupaliště Zábrdovice": 4,
+};
+
+function poolIdOf(card) {
+    const heading = card.querySelector("h3");
+    if (heading === null) return null;
+    const text = heading.textContent.replace(/\s+/g, " ");
+    const name = Object.keys(POOL_IDS).find((poolName) => text.includes(poolName));
+    return name === undefined ? null : POOL_IDS[name];
+}
+
+function createModal() {
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Návštěvnost bazénu");
+    Object.assign(modal.style, {
+        display: "none",
+        position: "fixed",
+        zIndex: "10000",
+        inset: "0",
+        backgroundColor: "rgba(30, 30, 30, 0.5)",
     });
-    wrapper.appendChild(originalButton);
-    wrapper.appendChild(newButton)
+
+    const iframe = document.createElement("iframe");
+    iframe.title = "Předpověď návštěvnosti bazénu";
+    Object.assign(iframe.style, {
+        position: "absolute",
+        left: "50%",
+        top: "50%",
+        transform: "translate(-50%, -50%)",
+        width: "80%",
+        height: "80%",
+        border: "none",
+        borderRadius: "10px",
+        backgroundColor: "white",
+    });
+
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.textContent = "Zavřít";
+    Object.assign(closeButton.style, {
+        position: "absolute",
+        top: "max(4px, calc(10% - 44px))",
+        right: "10%",
+        padding: "6px 14px",
+        border: "none",
+        borderRadius: "5px",
+        backgroundColor: "white",
+        cursor: "pointer",
+    });
+
+    const close = () => {
+        modal.style.display = "none";
+        iframe.src = "about:blank";
+    };
+    modal.addEventListener("click", close);
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") close();
+    });
+
+    modal.append(closeButton, iframe);
+    document.body.appendChild(modal);
+
+    return (poolId) => {
+        iframe.src = `${APP_URL}/${poolId}`;
+        modal.style.display = "block";
+        closeButton.focus();
+    };
+}
+
+const openPool = createModal();
+
+document.querySelectorAll("#portal-areas .grid > div.item").forEach((card) => {
+    const poolId = poolIdOf(card);
+    const originalButton = card.querySelector("a.button-main");
+    if (poolId === null || originalButton === null) return;
+
+    const button = document.createElement("a");
+    button.classList.add("button-main");
+    button.href = `${APP_URL}/${poolId}`;
+    button.textContent = "NÁVŠTĚVNOST";
+    button.addEventListener("click", (event) => {
+        event.preventDefault();
+        openPool(poolId);
+    });
+
+    const wrapper = document.createElement("div");
+    Object.assign(wrapper.style, {
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        width: "100%",
+        marginTop: "auto",
+    });
+    wrapper.append(originalButton, button);
     card.appendChild(wrapper);
 });
-
-modal.style.display = 'none';
-modal.style.position = 'fixed';
-modal.style.zIndex = '10000';
-modal.style.left = '0';
-modal.style.right = '0';
-modal.style.top = '0';
-modal.style.bottom = '0';
-modal.style.backgroundColor = 'rgba(30,30,30,0.5)';
-modal.addEventListener('click', () => {
-    modal.style.display = 'none';
-})
-
-// iframe
-const iframe = document.createElement('iframe')
-iframe.src = 'http://localhost:5173/1';
-iframe.style.position = 'absolute';
-iframe.style.left = '50%';
-iframe.style.top = '50%';
-iframe.style.transform = 'translate(-50%, -50%)';
-iframe.style.width = '80%';
-iframe.style.height = '80%';
-iframe.style.borderRadius = '10px';
-iframe.style.backgroundColor = 'white';
-
-
-modal.appendChild(iframe);
-document.body.appendChild(modal);

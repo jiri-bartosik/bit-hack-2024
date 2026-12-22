@@ -1,23 +1,38 @@
-#!env/bin/python3
+"""Load the preprocessed table and split it for training and evaluation."""
+from pathlib import Path
 
-import pandas as pd
 import numpy as np
-from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import train_test_split
+import pandas as pd
 
-file_path = '../preprocess/data_zpracovane.csv'  # Update if necessary to match the actual format
-data = pd.read_csv(file_path, sep=';')
+ROOT = Path(__file__).resolve().parent.parent
+DATA_CSV = ROOT / "preprocess" / "data_zpracovane.csv"
 
-def create_time_windows(df, window_size=7):
-    X, y = [], []
-    for i in range(len(df) - window_size):
-        X.append(df.iloc[i:i + window_size].values)
-        y.append(df.iloc[i + window_size]['total'])  # Target is the capacity on the next day
-    return np.array(X), np.array(y)
+# Inputs the model sees. The backend builds exactly these from a date, an hour
+# and a temperature forecast, so nothing here may depend on past attendance.
+# "temperature" is the daily maximum in °C.
+FEATURES = ["pool", "hour", "weekday", "month", "temperature"]
+TARGET = "total"
+
+# Hold out the last year that has weather data for an honest, time-based test.
+TEST_YEAR = 2022
 
 
-window_size = 168  # Number of days in each window
-X, y = create_time_windows(data, window_size)
+def load_data() -> pd.DataFrame:
+    if not DATA_CSV.exists():
+        raise SystemExit(f"{DATA_CSV} not found, run preprocess/preprocess.py first")
+    df = pd.read_csv(DATA_CSV, sep=";")
+    return df.dropna(subset=["temperature"])  # weather data ends in 2022
 
-# Split into 70% training and 30% test
-train_X, test_X, train_y, test_y = train_test_split(X, y, test_size=0.3, shuffle=True)
+
+def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Train on every year before TEST_YEAR, test on TEST_YEAR."""
+    return df[df["year"] < TEST_YEAR], df[df["year"] == TEST_YEAR]
+
+
+def to_inputs(df: pd.DataFrame) -> dict[str, np.ndarray]:
+    """Named model inputs, one (n, 1) array per feature."""
+    inputs = {}
+    for name in FEATURES:
+        dtype = "float32" if name == "temperature" else "int32"
+        inputs[name] = df[name].to_numpy(dtype=dtype).reshape(-1, 1)
+    return inputs

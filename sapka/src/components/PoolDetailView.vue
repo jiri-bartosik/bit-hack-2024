@@ -1,127 +1,104 @@
 <script setup lang="ts">
-import {getPoolById, Pool} from "../helpers/pools.ts";
-import {computed, ComputedRef, onMounted, ref} from "vue";
+import { computed, onMounted, ref } from "vue";
+import WeatherSunnyIcon from "vue-material-design-icons/WeatherSunny.vue";
+import WeatherCloudIcon from "vue-material-design-icons/WeatherCloudy.vue";
+import WeatherPartialIcon from "vue-material-design-icons/WeatherPartlyCloudy.vue";
+import TemperatureIcon from "vue-material-design-icons/Thermometer.vue";
+import RainIcon from "vue-material-design-icons/Water.vue";
 import PredictionGraph from "./PredictionGraph.vue";
-import WeatherSunnyIcon from 'vue-material-design-icons/WeatherSunny.vue';
-import WeatherCloudIcon from 'vue-material-design-icons/WeatherCloudy.vue'
-import WeatherPartialIcon from 'vue-material-design-icons/WeatherPartlyCloudy.vue'
-import TemperatureIcon from 'vue-material-design-icons/Thermometer.vue'
-import RainIcon from 'vue-material-design-icons/Water.vue'
+import { getPoolById } from "../helpers/pools";
+import { BRNO, TIMEZONE } from "../config";
 
-const loading = ref(true);
+const props = defineProps<{ poolId: number }>();
 
-const props = defineProps(['poolId']);
+const pool = computed(() => getPoolById(props.poolId));
 
-const pool: ComputedRef<Pool | undefined> = computed(() => {
-  return getPoolById(props.poolId);
-});
+interface Weather {
+  temperature: number;
+  rain: number;
+  cloudCover: number;
+}
 
-const returnToBasePath = () => {
-  window.location.href = `/`; // Manually navigate to /pool/{poolId}
-};
+const weather = ref<Weather | null>(null);
+const weatherState = ref<"loading" | "ready" | "error">("loading");
 
-async function getWeatherData(): Promise<{ temperature: number; rain: number; cloudCover: number } | undefined> {
+async function fetchWeather(): Promise<Weather> {
+  const params = new URLSearchParams({
+    latitude: String(BRNO.latitude),
+    longitude: String(BRNO.longitude),
+    current: "temperature_2m,rain,cloud_cover",
+    timezone: TIMEZONE,
+  });
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const { current } = await response.json();
+  return {
+    temperature: current.temperature_2m,
+    rain: current.rain,
+    cloudCover: current.cloud_cover,
+  };
+}
+
+onMounted(async () => {
   try {
-    const response = await fetch(
-        "https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m,rain,cloud_cover"
-    );
-    const data = await response.json();
-
-    // Extract the necessary values
-    const temperature = data.current.temperature_2m;
-    const rain = data.current.rain;
-    const cloudCover = data.current.cloud_cover;
-
-    return {
-      temperature,
-      rain,
-      cloudCover
-    };
+    weather.value = await fetchWeather();
+    weatherState.value = "ready";
   } catch (error) {
     console.error("Error fetching weather data:", error);
-    return undefined;
+    weatherState.value = "error";
   }
-}
-
-const temperature = ref<number | null>(null);
-const rain = ref<number | null>(null);
-const cloudCover = ref<number | null>(null);
-
-// Function to fetch the weather data
-async function fetchWeatherData() {
-  const weatherData = await getWeatherData();
-  if (weatherData) {
-    temperature.value = weatherData.temperature;
-    rain.value = weatherData.rain;
-    cloudCover.value = weatherData.cloudCover;
-  }
-  loading.value = false;
-}
-
-onMounted(() => {
-  fetchWeatherData();
 });
 </script>
 
 <template>
-  <div style="height: 100%;" v-if="pool">
+  <div v-if="pool" class="h-100">
     <nav class="navbar bg-body-secondary px-4">
       <div class="container-fluid">
-        <span class="navbar-brand mb-0 h1">{{pool.name}}</span>
-        <a href="#" class="btn btn-outline-primary" @click="returnToBasePath">Ostatní sportoviště</a>
+        <h1 class="navbar-brand mb-0 h1">{{ pool.name }}</h1>
+        <a href="/" class="btn btn-outline-primary">Ostatní sportoviště</a>
       </div>
     </nav>
     <div class="card mx-4 my-4">
-      <div class="card-header d-flex">
-        Informace o sportovišti
-      </div>
+      <div class="card-header d-flex">Informace o sportovišti</div>
       <div class="card-body">
         <div class="row d-flex align-items-stretch">
           <div class="col-12 col-md-4 py-2" style="min-width: 300px">
             <div class="card">
-              <img class="custom-img" :src="pool.imageUrl">
+              <img class="custom-img" :src="pool.imageUrl" :alt="pool.name" />
               <div class="card-body">
                 <ul class="list-group list-group-flush">
-                  <li class="list-group-item">{{pool.description}}</li>
-                  <li class="list-group-item">{{pool.covered ? "Krytý bazén" : "Venkovní bazén"}}</li>
+                  <li class="list-group-item">{{ pool.description }}</li>
+                  <li class="list-group-item">{{ pool.covered ? "Krytý bazén" : "Venkovní bazén" }}</li>
                 </ul>
               </div>
             </div>
           </div>
           <div class="col-12 col-md-8 py-2" style="min-width: 300px">
-            <div class="card">
-              <div class="card-body">
-                <div v-if="!loading" class="row d-flex">
+            <div class="card h-100">
+              <div class="card-header">Počasí v Brně</div>
+              <div class="card-body d-flex align-items-center justify-content-center">
+                <div v-if="weather" class="row d-flex flex-grow-1">
                   <div class="col-12 col-md px-4 d-flex flex-column justify-content-center align-items-center py-2">
-                    <div class="row">
-                      <weather-sunny-icon :size="60" fillColor="#ffd500" v-if="cloudCover < 25"/>
-                      <weather-cloud-icon :size="60" fillColor="#b0b0b0" v-else-if="cloudCover > 70"/>
-                      <weather-partial-icon :size="60" fillColor="#9df2f9" v-else/>
-                    </div>
-                    <div class="row fs-3">
-                      {{cloudCover}} %
-                    </div>
+                    <weather-sunny-icon v-if="weather.cloudCover < 25" :size="60" fill-color="#ffd500" />
+                    <weather-cloud-icon v-else-if="weather.cloudCover > 70" :size="60" fill-color="#b0b0b0" />
+                    <weather-partial-icon v-else :size="60" fill-color="#9df2f9" />
+                    <div class="fs-3">{{ weather.cloudCover }} %</div>
                   </div>
                   <div class="col-12 col-md px-4 d-flex flex-column justify-content-center align-items-center py-2">
-                    <div class="row">
-                      <temperature-icon :size="60" fillColor="#2a2927"/>
-                    </div>
-                    <div class="row fs-3">
-                      {{temperature}} &deg;C
-                    </div>
+                    <temperature-icon :size="60" fill-color="#2a2927" />
+                    <div class="fs-3">{{ weather.temperature }} &deg;C</div>
                   </div>
                   <div class="col-12 col-md px-4 d-flex flex-column justify-content-center align-items-center py-2">
-                    <div class="row">
-                      <rain-icon :size="60" fillColor="#00aaff" />
-                    </div>
-                    <div class="row fs-3">
-                      {{rain}} mm
-                    </div>
+                    <rain-icon :size="60" fill-color="#00aaff" />
+                    <div class="fs-3">{{ weather.rain }} mm</div>
                   </div>
                 </div>
-                <div v-else-if="!loading" class="spinner-grow" role="status">
-                  <span class="visually-hidden">Loading...</span>
+                <div v-else-if="weatherState === 'loading'" class="spinner-grow" role="status">
+                  <span class="visually-hidden">Načítání…</span>
                 </div>
+                <p v-else class="text-body-secondary mb-0">Počasí se nepodařilo načíst.</p>
               </div>
             </div>
           </div>
@@ -130,22 +107,20 @@ onMounted(() => {
     </div>
 
     <div class="card mx-4 my-4">
-      <div class="card-header">
-        Predikce využití pro dnešní den
-      </div>
+      <div class="card-header">Predikce využití pro dnešní den</div>
       <div class="card-body">
-        <PredictionGraph></PredictionGraph>
+        <PredictionGraph :pool-id="pool.id" />
       </div>
     </div>
   </div>
   <div v-else>
     <div class="d-flex flex-column min-vh-100 justify-content-center align-items-center">
-      <div class="card border-danger" style="width: 18rem;">
+      <div class="card border-danger" style="width: 18rem">
         <div class="card-body">
           <h5 class="card-title">Ale ne!</h5>
           <h6 class="card-subtitle mb-2 text-body-secondary">Bazén nenalezen</h6>
           <p class="card-text">Zkontrolujte adresu nebo se vraťte na hlavní stranu.</p>
-          <a @click="returnToBasePath" class="card-link">Seznam bazénů</a>
+          <a href="/" class="card-link">Seznam bazénů</a>
         </div>
       </div>
     </div>
@@ -158,10 +133,4 @@ onMounted(() => {
   object-fit: cover;
   width: 100%;
 }
-
-.icon {
-  height: 300px;
-}
-
-
 </style>

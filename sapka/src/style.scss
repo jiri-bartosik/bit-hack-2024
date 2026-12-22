@@ -1,5 +1,36 @@
-@use "red";
+// Starez red for Bootstrap's primary buttons.
+$starez-red: #da2128;
 
-html, body, #app {
+html,
+body,
+#app {
   height: 100%;
+}
+
+.btn-primary {
+  --bs-btn-bg: #{$starez-red};
+  --bs-btn-border-color: #{$starez-red};
+  --bs-btn-hover-bg: #b91c22;
+  --bs-btn-hover-border-color: #ae1a20;
+  --bs-btn-focus-shadow-rgb: 224, 66, 72;
+  --bs-btn-active-bg: #ae1a20;
+  --bs-btn-active-border-color: #a4191e;
+  --bs-btn-disabled-bg: #{$starez-red};
+  --bs-btn-disabled-border-color: #{$starez-red};
+}
+
+.btn-outline-primary {
+  --bs-btn-color: #{$starez-red};
+  --bs-btn-border-color: #{$starez-red};
+  --bs-btn-hover-bg: #{$starez-red};
+  --bs-btn-hover-border-color: #{$starez-red};
+  --bs-btn-focus-shadow-rgb: 218, 33, 40;
+  --bs-btn-active-bg: #{$starez-red};
+  --bs-btn-active-border-color: #{$starez-red};
+  --bs-btn-disabled-color: #{$starez-red};
+  --bs-btn-disabled-border-color: #{$starez-red};
+}
+
+.btn-link {
+  --bs-btn-focus-shadow-rgb: 224, 66, 72;
 }
