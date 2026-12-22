@@ -6,6 +6,7 @@ that model for evaluate.py. Then trains a new model on every year, including
 the test year, for the same number of epochs and saves it for the backend.
 
 Usage: python train.py [--output PATH] [--holdout-output PATH] [--epochs N]
+                       [--test-year YEAR --holdout-only]   (check on another year)
 """
 import argparse
 from pathlib import Path
@@ -15,7 +16,7 @@ import numpy as np
 import tensorflow as tf
 from matplotlib.figure import Figure
 
-from data import ROOT, TARGET, load_data, split, to_inputs
+from data import ROOT, TARGET, TEST_YEAR, load_data, split, to_inputs
 from model import build_model
 
 DEFAULT_OUTPUT = ROOT / "backend" / "model.keras"
@@ -29,12 +30,15 @@ def main() -> None:
     parser.add_argument("--holdout-output", type=Path, default=HOLDOUT_OUTPUT)
     parser.add_argument("--epochs", type=int, default=200)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--test-year", type=int, default=TEST_YEAR)
+    parser.add_argument("--holdout-only", action="store_true",
+                        help="skip the model for the backend")
     args = parser.parse_args()
 
     keras.utils.set_random_seed(args.seed)
     tf.config.experimental.enable_op_determinism()  # same seed, same model
     data = load_data()
-    train_df, _ = split(data)
+    train_df, _ = split(data, args.test_year)
     # Validate on whole days, so no validation hour has its neighbours in training.
     days = train_df[["year", "month", "day"]].drop_duplicates()
     val_days = days.sample(frac=0.1, random_state=args.seed)
@@ -57,6 +61,9 @@ def main() -> None:
         verbose=2,
     )
     save(model, args.holdout_output)
+    plot(history.history)
+    if args.holdout_only:
+        return
 
     # The model for the backend also learns from the test year.
     best_epochs = int(np.argmin(history.history["val_loss"])) + 1
@@ -76,11 +83,13 @@ def main() -> None:
     )
     save(final, args.output)
 
+
+def plot(history: dict[str, list[float]]) -> None:
     fig = Figure(figsize=(10, 4))
     loss_ax, mae_ax = fig.subplots(1, 2)
     for ax, metric, label in ((loss_ax, "loss", "Poisson loss"), (mae_ax, "mae", "MAE (visitors)")):
-        ax.plot(history.history[metric], label="train")
-        ax.plot(history.history[f"val_{metric}"], label="validation")
+        ax.plot(history[metric], label="train")
+        ax.plot(history[f"val_{metric}"], label="validation")
         ax.set_xlabel("Epoch")
         ax.set_ylabel(label)
         ax.legend()

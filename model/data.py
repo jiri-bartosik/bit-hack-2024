@@ -24,9 +24,9 @@ def load_data() -> pd.DataFrame:
     return df.dropna(subset=["temperature"])  # weather data ends in 2022
 
 
-def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Train on every year before TEST_YEAR, test on TEST_YEAR."""
-    return df[df["year"] < TEST_YEAR], df[df["year"] == TEST_YEAR]
+def split(df: pd.DataFrame, test_year: int = TEST_YEAR) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Train on every year before test_year, test on test_year."""
+    return df[df["year"] < test_year], df[df["year"] == test_year]
 
 
 def to_inputs(df: pd.DataFrame) -> dict[str, np.ndarray]:

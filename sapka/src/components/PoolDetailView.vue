@@ -89,6 +89,7 @@ onMounted(async () => {
                   <div class="col-12 col-md px-4 d-flex flex-column justify-content-center align-items-center py-2">
                     <temperature-icon :size="60" fill-color="#2a2927" />
                     <div class="fs-3">{{ weather.temperature }} &deg;C</div>
+                    <div class="small text-body-secondary">aktuálně</div>
                   </div>
                   <div class="col-12 col-md px-4 d-flex flex-column justify-content-center align-items-center py-2">
                     <rain-icon :size="60" fill-color="#00aaff" />
@@ -99,6 +100,11 @@ onMounted(async () => {
                   <span class="visually-hidden">Načítání…</span>
                 </div>
                 <p v-else class="text-body-secondary mb-0">Počasí se nepodařilo načíst.</p>
+              </div>
+              <div class="card-footer small text-body-secondary">
+                Data:
+                <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
+                (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)
               </div>
             </div>
           </div>

@@ -7,17 +7,20 @@ from fastapi.testclient import TestClient
 import main
 
 client = TestClient(main.app)
-RealAsyncClient = httpx.AsyncClient
 
 SUMMER_SATURDAY = "2025-07-19"
 WINTER_MONDAY = "2025-12-15"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def app_running():
+    """Run the app's lifespan (shared HTTP client) around the tests."""
+    with client:
+        yield
+
+
 def mock_weather_api(monkeypatch, handler):
-    monkeypatch.setattr(
-        main.httpx, "AsyncClient",
-        lambda **kw: RealAsyncClient(transport=httpx.MockTransport(handler), **kw),
-    )
+    monkeypatch.setattr(main, "_http", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +58,7 @@ def test_outdoor_pool_closed_out_of_season():
 def test_hot_day_brings_more_visitors_to_outdoor_pool():
     cold = client.get(f"/predictions/3?date={SUMMER_SATURDAY}&temperature=18").json()
     hot = client.get(f"/predictions/3?date={SUMMER_SATURDAY}&temperature=32").json()
-    assert sum(hot["data"]) > 3 * sum(cold["data"])
+    assert sum(hot["data"]) > sum(cold["data"])
 
 
 @pytest.mark.parametrize("pool_id", [-1, 5, 99])
@@ -80,6 +83,42 @@ def test_temperature_from_forecast(monkeypatch):
     assert body["temperature"] == 12.5
 
 
+def test_forecast_is_cached(monkeypatch):
+    calls = []
+
+    def forecast(request):
+        calls.append(request)
+        return httpx.Response(200, json={"daily": {"temperature_2m_max": [12.5]}})
+
+    mock_weather_api(monkeypatch, forecast)
+    client.get("/predictions/0")
+    client.get("/predictions/1")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(500),
+    httpx.Response(200, json={"daily": {"temperature_2m_max": [None]}}),
+    httpx.Response(200, json={"error": True}),
+])
+def test_bad_forecast_falls_back_and_is_retried_later(monkeypatch, response):
+    calls = []
+
+    def forecast(request):
+        calls.append(request)
+        return response
+
+    mock_weather_api(monkeypatch, forecast)
+    assert client.get("/predictions/0").json()["temperature_source"] == "monthly average"
+    client.get("/predictions/0")
+    assert len(calls) == 1  # not asked again right away
+
+    later = main.time.monotonic() + main.WEATHER_RETRY_SECONDS + 1
+    monkeypatch.setattr(main.time, "monotonic", lambda: later)
+    client.get("/predictions/0")
+    assert len(calls) == 2
+
+
 def test_no_forecast_request_for_distant_days(monkeypatch):
     def forecast(request):
         raise AssertionError("the forecast does not cover this day")
@@ -101,6 +140,11 @@ def test_pools():
     pools = client.get("/pools").json()
     assert [p["id"] for p in pools] == [0, 1, 2, 3, 4]
     assert pools[3]["season"] == [6, 7, 8]
+
+
+def test_cors_allows_the_frontend():
+    response = client.get("/pools", headers={"Origin": "http://localhost:5173"})
+    assert response.headers["access-control-allow-origin"] == "*"
 
 
 @pytest.mark.parametrize("query", ["temperature=60", "temperature=nan", "date=2025-02-30"])

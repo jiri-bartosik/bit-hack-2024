@@ -4,10 +4,13 @@ Run with: fastapi dev main.py   (or: uvicorn main:app --reload)
 """
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 import os
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -91,7 +94,17 @@ if not MODEL_PATH.exists():
     raise RuntimeError(f"Model {MODEL_PATH} not found, run model/train.py or set MODEL_PATH")
 model = keras.models.load_model(MODEL_PATH)
 
-app = FastAPI(title="Pool attendance predictions")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """One HTTP client for all forecast requests, so connections are reused."""
+    global _http
+    async with httpx.AsyncClient(timeout=5) as client:
+        _http = client
+        yield
+
+
+app = FastAPI(title="Pool attendance predictions", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()],
@@ -99,25 +112,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_http: httpx.AsyncClient | None = None
 # day -> (temperature or None, expiry on the time.monotonic() clock)
 _forecast_cache: dict[dt.date, tuple[float | None, float]] = {}
+# One lock per day, so concurrent requests for a day fetch its forecast once.
+_forecast_locks: dict[dt.date, asyncio.Lock] = {}
 
 
 async def forecast_max_temperature(day: dt.date) -> float | None:
     """Daily maximum temperature forecast for Brno, or None if unavailable."""
-    days_ahead = (day - dt.datetime.now(TIMEZONE).date()).days
-    if not -FORECAST_PAST_DAYS <= days_ahead <= FORECAST_FUTURE_DAYS:
+    today = dt.datetime.now(TIMEZONE).date()
+    first_day = today - dt.timedelta(days=FORECAST_PAST_DAYS)
+    if not first_day <= day <= today + dt.timedelta(days=FORECAST_FUTURE_DAYS):
         return None
-    now = time.monotonic()
-    cached = _forecast_cache.get(day)
-    if cached and now < cached[1]:
-        return cached[0]
-    value = await _fetch_forecast(day)
-    ttl = WEATHER_CACHE_SECONDS if value is not None else WEATHER_RETRY_SECONDS
-    for old in [d for d, (_, expiry) in _forecast_cache.items() if expiry <= now]:
-        del _forecast_cache[old]
-    _forecast_cache[day] = (value, now + ttl)
-    return value
+    # Days that have left the forecast window are never asked for again.
+    for old in [d for d in _forecast_locks if d < first_day]:
+        _forecast_cache.pop(old, None)
+        del _forecast_locks[old]
+
+    async with _forecast_locks.setdefault(day, asyncio.Lock()):
+        cached = _forecast_cache.get(day)
+        if cached and time.monotonic() < cached[1]:
+            return cached[0]
+        value = await _fetch_forecast(day)
+        ttl = WEATHER_CACHE_SECONDS if value is not None else WEATHER_RETRY_SECONDS
+        _forecast_cache[day] = (value, time.monotonic() + ttl)
+        return value
 
 
 async def _fetch_forecast(day: dt.date) -> float | None:
@@ -129,11 +149,12 @@ async def _fetch_forecast(day: dt.date) -> float | None:
         "start_date": day.isoformat(),
         "end_date": day.isoformat(),
     }
+    if _http is None:
+        raise RuntimeError("HTTP client not started, run the app through its lifespan")
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(FORECAST_URL, params=params)
-            response.raise_for_status()
-            value = response.json()["daily"]["temperature_2m_max"][0]
+        response = await _http.get(FORECAST_URL, params=params)
+        response.raise_for_status()
+        value = response.json()["daily"]["temperature_2m_max"][0]
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as error:
         logger.warning("Weather forecast for %s unavailable: %s", day, error)
         return None
